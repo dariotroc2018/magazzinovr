@@ -1,0 +1,106 @@
+MAGAZZINO VR OPS — APP PER VISORE META QUEST (senza computer, anche offline)
+==========================================================================
+
+Cosa c'è in questa cartella
+---------------------------
+  index.html              il simulatore, adattato per il visore
+  manifest.webmanifest    nome, icona e avvio dell'app
+  sw.js                   salva l'app nel visore per usarla senza rete
+  icons/                  icone dell'app
+  scarica-librerie.bat    (facoltativo, Windows) copia Three.js nella cartella
+  scarica-librerie.sh     (facoltativo, Mac/Linux) idem
+
+Novità rispetto alla versione col cavo
+--------------------------------------
+  - Niente PC e niente cavo: ogni visore apre l'app da solo.
+  - Si installa come app e compare nella Libreria del visore.
+  - Dopo il primo avvio con internet funziona anche SENZA rete.
+  - Sul Quest si apre una schermata con il grande pulsante "ENTRA IN VR".
+    Se l'app è installata, prova a entrare in VR da sola appena la apri.
+  - Grafica leggera automatica sul visore (niente ombre, meno distanza
+    visibile, telecamera forche aggiornata meno spesso) per tenerla fluida.
+    Si cambia col pulsante "Grafica" in alto, oppure aggiungendo all'indirizzo
+    ?qualita=alta  oppure  ?leggera=1
+
+
+PASSO 1 — (facoltativo) mettere Three.js dentro la cartella
+------------------------------------------------------------
+Doppio clic su scarica-librerie.bat (serve internet sul PC).
+Crea la cartella lib\three. Se salti questo passo l'app funziona lo stesso:
+al primo avvio il visore scarica Three.js da internet e lo conserva.
+Con la cartella lib l'app non dipende da nessun sito esterno.
+
+
+PASSO 2 — pubblicare la cartella su un indirizzo https
+-------------------------------------------------------
+Serve https: senza, il visore non permette di entrare in VR.
+Due modi gratuiti:
+
+ A) Netlify Drop (il più veloce)
+    1. Sul PC apri  https://app.netlify.com/drop
+    2. Trascina l'intera cartella Magazzino-VR-PWA nella pagina.
+    3. Ricevi un indirizzo tipo https://nome-a-caso.netlify.app
+       (crea un account gratuito per non farlo scadere e per cambiargli nome).
+
+ B) GitHub Pages
+    1. Crea un repository (es. magazzino-vr) e carica TUTTI i file della
+       cartella (index.html deve stare nella radice).
+    2. Settings > Pages > Source: "Deploy from a branch", branch main, cartella / (root).
+    3. Dopo un minuto l'app è su https://TUO-UTENTE.github.io/magazzino-vr/
+
+Prova prima dal PC: apri l'indirizzo con Chrome o Edge. Deve partire il simulatore.
+
+
+PASSO 3 — installare l'app su ogni visore (una volta sola, con Wi-Fi)
+---------------------------------------------------------------------
+ 1. Accendi il Quest, apri il Browser Meta e vai all'indirizzo del passo 2.
+ 2. Aspetta che in basso compaia "✓ Pronto anche senza rete".
+ 3. Installa l'app: premi "Installa come app" se compare, oppure usa
+    l'invito/icona di installazione del browser nella barra dell'indirizzo.
+    Se l'installazione non viene proposta, aggiungi la pagina ai Preferiti:
+    funziona lo stesso, anche offline.
+ 4. Da quel momento apri "Magazzino VR" dalla Libreria (filtro "App
+    sconosciute"/"Web" a seconda della versione del sistema) e premi ENTRA IN VR.
+
+Il primo avvio DEVE avvenire con internet. Poi il Wi-Fi non serve più.
+
+
+AGGIORNARE IL SIMULATORE
+------------------------
+ 1. Sostituisci index.html nella cartella pubblicata.
+ 2. Apri sw.js e cambia  'magazzino-vr-v1'  in  'magazzino-vr-v2'  (v3, v4…).
+ 3. Ripubblica. Ogni visore prende la nuova versione la prima volta che apre
+    l'app con internet (a volte serve aprirla due volte).
+
+
+COMANDI NEL VISORE (invariati)
+------------------------------
+ Quest con 2 controller: stick sinistro cammina, stick destro ruota a scatti,
+ grilletto interagisce, A/X missione RF, B/Y scendi dal carrello,
+ terminale RF sul polso sinistro.
+ Controller singolo (ClassVR): aggiungi #classvr in fondo all'indirizzo.
+
+
+IN PIÙ: TRASFORMARLA IN UN'APP APK (soluzione 3, facoltativa)
+--------------------------------------------------------------
+Partendo dall'indirizzo https del passo 2 si può creare un APK con lo
+strumento Bubblewrap di Meta:
+   npm install --global @meta-quest/bubblewrap-cli
+   bubblewrap init --manifest=https://TUO-INDIRIZZO/manifest.webmanifest --metaquest
+   bubblewrap build
+L'APK si installa sui visori in modalità sviluppatore con Meta Quest
+Developer Hub o SideQuest. Prima serve creare l'app nella Developer Dashboard
+di Meta. Il contenuto resta lo stesso: conviene farlo solo se vuoi che l'app
+compaia tra le app normali.
+
+
+SE QUALCOSA NON VA
+------------------
+ - "Il simulatore non si è caricato": primo avvio senza internet. Collega il
+   Wi-Fi e ricarica.
+ - Il pulsante VR non compare: l'indirizzo non è https (o hai aperto il file
+   direttamente dal disco).
+ - Scatti in VR: verifica che il pulsante "Grafica" dica "leggera".
+ - Il visore mostra ancora la vecchia versione: vedi "Aggiornare il simulatore".
+
+Dati di magazzino, articoli e nomi sono sintetici.
