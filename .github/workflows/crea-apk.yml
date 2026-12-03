@@ -1,0 +1,147 @@
+# Magazzino VR Ops — costruzione dell'APK per Meta Quest (soluzione 3)
+# Va messo nel repository in: .github/workflows/crea-apk.yml
+# Si avvia da: scheda Actions > "Crea APK per Meta Quest" > Run workflow
+# Richiede che il sito sia già online su GitHub Pages (soluzione 2).
+
+name: Crea APK per Meta Quest
+
+on:
+  workflow_dispatch:
+    inputs:
+      versione:
+        description: "Numero di versione (1 la prima volta, poi 2, 3… a ogni aggiornamento)"
+        required: true
+        default: "1"
+      pacchetto:
+        description: "Identificativo Android (non cambiarlo mai dopo la prima installazione)"
+        required: true
+        default: "it.nasisi.magazzinovr"
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepara Java 17 e Node
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Installa Bubblewrap di Meta
+        run: npm install --global @meta-quest/bubblewrap-cli
+
+      - name: Calcola indirizzo del sito
+        id: site
+        run: |
+          OWNER="${GITHUB_REPOSITORY_OWNER,,}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          if [ "$REPO" = "${OWNER}.github.io" ]; then BASE="/"; else BASE="/${REPO}/"; fi
+          echo "host=${OWNER}.github.io" >> "$GITHUB_OUTPUT"
+          echo "base=${BASE}" >> "$GITHUB_OUTPUT"
+          echo "Sito: https://${OWNER}.github.io${BASE}"
+          curl -fsS "https://${OWNER}.github.io${BASE}manifest.webmanifest" > /dev/null \
+            || { echo "::error::Il sito non risponde. Attiva prima GitHub Pages (soluzione 2) e attendi che sia online."; exit 1; }
+
+      - name: Chiave di firma
+        env:
+          KS_B64: ${{ secrets.APK_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p progetto uscita
+          PASS="${KS_PASS:-magazzinovr}"
+          echo "KS_PASS=$PASS" >> "$GITHUB_ENV"
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > progetto/android.keystore
+            echo "Uso la chiave salvata nei Secrets del repository."
+          else
+            keytool -genkeypair -v -keystore progetto/android.keystore -alias android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=Magazzino VR Ops, O=Nasisi, C=IT"
+            cp progetto/android.keystore uscita/android.keystore
+            base64 -w0 progetto/android.keystore > uscita/APK_KEYSTORE_B64.txt
+            echo "::warning::Ho creato una NUOVA chiave di firma: scaricala dall'artefatto e salvala nei Secrets (vedi LEGGIMI-APK)."
+          fi
+
+      - name: Configura Bubblewrap
+        run: |
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+          cat ~/.bubblewrap/config.json
+
+      - name: Crea twa-manifest.json
+        working-directory: progetto
+        env:
+          HOST: ${{ steps.site.outputs.host }}
+          BASE: ${{ steps.site.outputs.base }}
+          VER: ${{ github.event.inputs.versione }}
+          PKG: ${{ github.event.inputs.pacchetto }}
+        run: |
+          node -e '
+          const {HOST,BASE,VER,PKG}=process.env, url="https://"+HOST+BASE;
+          const m={
+            packageId:PKG, host:HOST, name:"Magazzino VR Ops", launcherName:"Magazzino VR",
+            display:"standalone", orientation:"landscape",
+            themeColor:"#0D1117", themeColorDark:"#0D1117", navigationColor:"#0D1117", navigationColorDark:"#0D1117",
+            navigationDividerColor:"#0D1117", navigationDividerColorDark:"#0D1117", backgroundColor:"#0D1117",
+            enableNotifications:false, startUrl:BASE+"index.html?app=1",
+            iconUrl:url+"icons/icon-512.png", maskableIconUrl:url+"icons/maskable-512.png",
+            splashScreenFadeOutDuration:300, signingKey:{path:"./android.keystore",alias:"android"},
+            appVersionName:VER, appVersionCode:parseInt(VER,10)||1, appVersion:VER,
+            shortcuts:[], generatorApp:"bubblewrap-cli", webManifestUrl:url+"manifest.webmanifest",
+            fallbackType:"customtabs", features:{}, alphaDependencies:{enabled:false},
+            enableSiteSettingsShortcut:false, isChromeOSOnly:false, isMetaQuest:true,
+            horizonOSAppMode:"immersive", fullScopeUrl:url, minSdkVersion:23,
+            fingerprints:[], additionalTrustedOrigins:[], retainedBundles:[]
+          };
+          require("fs").writeFileSync("twa-manifest.json",JSON.stringify(m,null,2));
+          console.log(JSON.stringify(m,null,2));'
+
+      - name: Genera il progetto Android
+        working-directory: progetto
+        run: bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json < /dev/null
+
+      - name: Correzioni Gradle indicate da Meta
+        working-directory: progetto
+        run: |
+          find . -name "*.gradle" -exec sed -i 's/jcenter()/mavenCentral()/g' {} +
+          sed -i -E 's/targetSdk(Version)?[ =]+[0-9]+/targetSdkVersion 34/' app/build.gradle || true
+          grep -n -E "targetSdk|minSdk|applicationId" app/build.gradle || true
+
+      - name: Compila l'APK
+        working-directory: progetto
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Firma l'APK
+        working-directory: progetto
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          IN=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          "$BT/zipalign" -f -p 4 "$IN" allineato.apk
+          "$BT/apksigner" sign --ks android.keystore --ks-key-alias android \
+            --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
+            --out "../uscita/MagazzinoVR-v${{ github.event.inputs.versione }}.apk" allineato.apk
+          "$BT/apksigner" verify "../uscita/MagazzinoVR-v${{ github.event.inputs.versione }}.apk"
+
+      - name: Prepara assetlinks.json
+        env:
+          PKG: ${{ github.event.inputs.pacchetto }}
+        run: |
+          FP=$(keytool -list -v -keystore progetto/android.keystore -alias android -storepass "$KS_PASS" | grep "SHA256:" | head -1 | sed 's/.*SHA256: *//')
+          mkdir -p uscita/.well-known
+          printf '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"%s","sha256_cert_fingerprints":["%s"]}}]\n' "$PKG" "$FP" > uscita/.well-known/assetlinks.json
+          cp uscita/.well-known/assetlinks.json uscita/assetlinks.json
+          echo "Impronta SHA256: $FP"
+
+      - name: Carica il risultato
+        uses: actions/upload-artifact@v4
+        with:
+          name: MagazzinoVR-APK-v${{ github.event.inputs.versione }}
+          path: uscita/
+          include-hidden-files: true
+          retention-days: 7
